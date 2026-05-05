@@ -1,0 +1,14 @@
+{
+  "name": "antros-reservaciones",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "echo \"Define workspace-specific dev scripts inside each app\"",
+    "build": "echo \"Define workspace-specific build scripts inside each app\"",
+    "lint": "echo \"Define workspace-specific lint scripts inside each app\""
+  }
+}

@@ -1,0 +1,30 @@
+.template {
+  min-height: 100vh;
+  padding: 4rem 1.5rem;
+  margin: 0 auto;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.5rem;
+  text-align: center;
+}
+
+.template h1 {
+  font-size: clamp(2.25rem, 5vw, 3rem);
+  font-weight: 600;
+  margin: 0;
+}
+
+.template p {
+  margin: 0;
+  color: #475467;
+  line-height: 1.6;
+}
+
+.tagline {
+  font-size: 0.85rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #98a2b3;
+}

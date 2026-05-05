@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Pos X/Y Helper</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #111; color: #fff; font-family: monospace; display: flex; flex-direction: column; align-items: center; padding: 24px; gap: 16px; }
+    h1 { font-size: 18px; color: #22c55e; }
+    p { font-size: 13px; color: #aaa; }
+
+    /* Auth section */
+    #auth-section { width: 100%; max-width: 700px; background: #1e1e1e; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    #auth-section label { font-size: 12px; color: #aaa; }
+    #auth-section input { background: #2a2a2a; border: 1px solid #444; color: #fff; padding: 8px 12px; border-radius: 6px; font-family: monospace; font-size: 12px; width: 100%; }
+    #load-btn { background: #22c55e; color: #000; border: none; padding: 8px 20px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: bold; align-self: flex-start; }
+    #load-btn:hover { background: #16a34a; }
+    #load-status { font-size: 12px; color: #aaa; }
+    #load-status.ok { color: #22c55e; }
+    #load-status.err { color: #ef4444; }
+
+    /* Controls */
+    #controls { width: 100%; max-width: 700px; background: #1e1e1e; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    #controls label { font-size: 12px; color: #aaa; }
+    #controls select { background: #2a2a2a; border: 1px solid #444; color: #fff; padding: 8px 12px; border-radius: 6px; font-family: monospace; font-size: 13px; width: 100%; cursor: pointer; }
+    .slider-row { display: flex; align-items: center; gap: 12px; }
+    #radius-slider { flex: 1; accent-color: #22c55e; }
+    #radius-val { font-size: 13px; color: #22c55e; min-width: 24px; }
+
+    /* Plano */
+    #container { position: relative; display: inline-block; cursor: crosshair; }
+    #plano { max-width: 90vw; max-height: 65vh; display: block; }
+    .dot { position: absolute; border-radius: 50%; border: 2px solid rgba(255,255,255,0.8); transform: translate(-50%, -50%); pointer-events: none; opacity: 0.85; }
+    .dot-label { position: absolute; font-size: 10px; color: #fff; background: rgba(0,0,0,0.75); padding: 1px 4px; border-radius: 3px; transform: translate(-50%, -180%); pointer-events: none; white-space: nowrap; }
+
+    /* Log */
+    #log { width: 100%; max-width: 700px; background: #1e1e1e; border-radius: 8px; padding: 16px; font-size: 13px; max-height: 220px; overflow-y: auto; }
+    #log h2 { color: #22c55e; margin-bottom: 10px; font-size: 14px; }
+    .entry { padding: 4px 0; border-bottom: 1px solid #333; color: #ccc; display: flex; align-items: center; gap: 6px; }
+    .entry .dot-preview { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.5); flex-shrink: 0; }
+    .entry span { color: #22c55e; }
+
+    /* Buttons */
+    .btns { display: flex; gap: 10px; }
+    #clear-btn { background: #ef4444; color: white; border: none; padding: 8px 20px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    #clear-btn:hover { background: #dc2626; }
+    #copy-btn { background: #3b82f6; color: white; border: none; padding: 8px 20px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    #copy-btn:hover { background: #2563eb; }
+  </style>
+</head>
+<body>
+  <h1>🗺️ Pos X/Y Helper</h1>
+  <p>Carga las mesas, selecciona una, pícale en el plano.</p>
+
+  <!-- Auth -->
+  <div id="auth-section">
+    <label>JWT de Supabase (Admin)</label>
+    <input type="password" id="jwt-input" placeholder="eyJhbGciOiJIUzI1NiIs..." />
+    <label style="margin-top:8px">Venue ID (UUID)</label>
+    <input type="text" id="venue-id-input" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+    <button id="load-btn" onclick="loadTables()">Cargar mesas</button>
+    <span id="load-status"></span>
+  </div>
+
+  <!-- Controls -->
+  <div id="controls">
+    <label>Mesa seleccionada</label>
+    <select id="table-select">
+      <option value="">— carga las mesas primero —</option>
+    </select>
+
+    <label>Radius del círculo: <span id="radius-val">2.00</span>% del ancho</label>
+    <div class="slider-row">
+      <input type="range" id="radius-slider" min="0.5" max="10" step="0.1" value="2" oninput="updateRadius(this.value)" />
+    </div>
+  </div>
+
+  <!-- Plano -->
+  <div id="container">
+    <img id="plano" src="apps/client/public/plano.png" alt="Plano" />
+  </div>
+
+  <div class="btns">
+    <button id="clear-btn" onclick="clearDots()">Limpiar puntos</button>
+    <button id="copy-btn" onclick="copySQL()">Copiar como SQL</button>
+  </div>
+
+  <div id="log">
+    <h2>Coordenadas registradas:</h2>
+    <div id="entries"></div>
+  </div>
+
+  <script>
+    const TYPE_COLORS = {
+      'VIP': '#ec4899',
+      'Mezzanine': '#3b82f6',
+      'Dance Floor': '#22c55e',
+      'Standing VIP': '#f97316',
+      '2004 Suite': '#eab308',
+    };
+    const DEFAULT_COLOR = '#a855f7';
+
+    const img = document.getElementById('plano');
+    const container = document.getElementById('container');
+    const entries = document.getElementById('entries');
+    const tableSelect = document.getElementById('table-select');
+    const radiusSlider = document.getElementById('radius-slider');
+
+    let allTables = []; // raw from API
+    let dots = [];      // { tableId, label, color, x, y, radius }
+
+    function updateRadius(val) {
+      document.getElementById('radius-val').textContent = parseFloat(val).toFixed(2);
+    }
+
+    // ── Load tables from API ──────────────────────────────────────────────────
+    async function loadTables() {
+      const jwt = document.getElementById('jwt-input').value.trim();
+      const status = document.getElementById('load-status');
+      if (!jwt) { status.textContent = 'Pega tu JWT primero.'; status.className = 'err'; return; }
+
+      status.textContent = 'Cargando…'; status.className = '';
+
+      try {
+        // Primero obtenemos el venue_id del usuario
+        const venueRes = await fetch('http://localhost:8000/api/v1/admin/venue', {
+          headers: { 'Authorization': `Bearer ${jwt}` }
+        });
+        // Si no hay endpoint de venue, cargamos todas las mesas sin filtro
+        // usando el JWT — Supabase RLS filtra por el usuario autenticado
+        const tablesUrl = new URL('http://localhost:8000/api/v1/admin/tables');
+
+        // Intentar extraer venue_id del JWT (payload)
+        try {
+          const payload = JSON.parse(atob(jwt.split('.')[1]));
+          window._userId = payload.sub;
+        } catch(_) {}
+
+        const venueId = document.getElementById('venue-id-input').value.trim();
+        if (!venueId) { status.textContent = 'Pega tu venue_id primero.'; status.className = 'err'; return; }
+        tablesUrl.searchParams.set('venue_id', venueId);
+
+        const res = await fetch(tablesUrl.toString(), {
+          headers: { 'Authorization': `Bearer ${jwt}` }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+        allTables = await res.json();
+
+        tableSelect.innerHTML = '<option value="">— selecciona una mesa —</option>';
+        allTables.forEach(t => {
+          const opt = document.createElement('option');
+          opt.value = t.id;
+          opt.textContent = `#${t.table_number ?? '?'} — ${t.table_type}`;
+          opt.dataset.type = t.table_type;
+          tableSelect.appendChild(opt);
+        });
+
+        status.textContent = `✓ ${allTables.length} mesas cargadas.`;
+        status.className = 'ok';
+      } catch (e) {
+        status.textContent = `Error: ${e.message}`;
+        status.className = 'err';
+      }
+    }
+
+    // ── Click on plano ────────────────────────────────────────────────────────
+    img.addEventListener('click', function(e) {
+      const selectedId = tableSelect.value;
+      if (!selectedId) { alert('Selecciona una mesa primero.'); return; }
+
+      const selectedOpt = tableSelect.options[tableSelect.selectedIndex];
+      const tableType = selectedOpt.dataset.type || '';
+      const color = TYPE_COLORS[tableType] || DEFAULT_COLOR;
+      const label = selectedOpt.textContent;
+
+      const rect = img.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width * 100).toFixed(2);
+      const y = ((e.clientY - rect.top) / rect.height * 100).toFixed(2);
+      // radius as % of image width — matches how the front renders it
+      const radiusPct = parseFloat(radiusSlider.value);
+      const radiusPx = radiusPct / 100 * rect.width;
+
+      // Remove existing dot for this table (re-position)
+      const existingIdx = dots.findIndex(d => d.tableId === selectedId);
+      if (existingIdx !== -1) {
+        document.querySelectorAll(`.dot[data-id="${selectedId}"], .dot-label[data-id="${selectedId}"]`).forEach(el => el.remove());
+        document.querySelector(`.entry[data-id="${selectedId}"]`)?.remove();
+        dots.splice(existingIdx, 1);
+      }
+
+      // Dot — rendered in px so it looks accurate on screen
+      const dot = document.createElement('div');
+      dot.className = 'dot';
+      dot.dataset.id = selectedId;
+      dot.style.left = x + '%';
+      dot.style.top = y + '%';
+      dot.style.width = (radiusPx * 2) + 'px';
+      dot.style.height = (radiusPx * 2) + 'px';
+      dot.style.background = color;
+
+      // Label
+      const dotLabel = document.createElement('div');
+      dotLabel.className = 'dot-label';
+      dotLabel.dataset.id = selectedId;
+      dotLabel.style.left = x + '%';
+      dotLabel.style.top = y + '%';
+      dotLabel.textContent = label;
+
+      container.appendChild(dot);
+      container.appendChild(dotLabel);
+
+      // Log entry
+      const entry = document.createElement('div');
+      entry.className = 'entry';
+      entry.dataset.id = selectedId;
+      entry.innerHTML = `
+        <span class="dot-preview" style="background:${color}"></span>
+        <span>${label}</span> → x: <span>${x}</span>, y: <span>${y}</span>, r: <span>${radiusPct.toFixed(2)}%</span>
+      `;
+      entries.appendChild(entry);
+
+      dots.push({ tableId: selectedId, label, color, x: parseFloat(x), y: parseFloat(y), radius: radiusPct });
+    });
+
+    // ── Clear ─────────────────────────────────────────────────────────────────
+    function clearDots() {
+      document.querySelectorAll('.dot, .dot-label').forEach(el => el.remove());
+      entries.innerHTML = '';
+      dots = [];
+    }
+
+    // ── Copy SQL ──────────────────────────────────────────────────────────────
+    function copySQL() {
+      if (dots.length === 0) { alert('No hay puntos registrados.'); return; }
+      const lines = dots.map(d =>
+        `-- ${d.label}\nUPDATE tables SET pos_x = ${d.x}, pos_y = ${d.y}, radius = ${d.radius} WHERE id = '${d.tableId}';`
+      ).join('\n\n');
+      navigator.clipboard.writeText(lines).then(() => alert('¡SQL copiado al clipboard!'));
+    }
+  </script>
+</body>
+</html>
